@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deploy n8n Free on Render — The Ultimate Guide</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts for Monospace Code Aesthetic -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Plus Jakarta Sans', 'sans-serif'],
+                        mono: ['Fira Code', 'monospace'],
+                    },
+                    colors: {
+                        terminal: {
+                            black: '#080c14',
+                            dark: '#0f172a',
+                            medium: '#1e293b',
+                            light: '#334155',
+                            neon: '#00ff66',
+                            neonDim: '#00cc52',
+                            neonGlow: 'rgba(0, 255, 102, 0.15)',
+                            cyan: '#06b6d4',
+                            purple: '#a855f7',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #080c14;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #00ff66;
+        }
+        
+        /* Terminal scanlines and glow */
+        .terminal-grid {
+            background-size: 40px 40px;
+            background-image: linear-gradient(to right, rgba(255,255,255,0.02) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(255,255,255,0.02) 1px, transparent 1px);
+        }
+        
+        .glow-effect {
+            box-shadow: 0 0 20px rgba(0, 255, 102, 0.1);
+        }
+        
+        .neon-text-glow {
+            text-shadow: 0 0 10px rgba(0, 255, 102, 0.3);
+        }
+
+        /* Active checklist styles */
+        .step-checked {
+            opacity: 0.6;
+            border-color: rgba(0, 255, 102, 0.2);
+            text-decoration: line-through;
+            text-decoration-color: rgba(0, 255, 102, 0.4);
+        }
+    </style>
+</head>
+<body class="bg-terminal-black text-slate-100 font-sans antialiased selection:bg-terminal-neon selection:text-terminal-black">
+
+    <!-- Ambient Glow BG -->
+    <div class="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        <div class="absolute -top-40 -left-40 w-96 h-96 bg-terminal-neon opacity-5 rounded-full blur-[120px]"></div>
+        <div class="absolute top-1/3 -right-40 w-96 h-96 bg-terminal-cyan opacity-5 rounded-full blur-[120px]"></div>
+        <div class="absolute -bottom-40 left-1/3 w-96 h-96 bg-terminal-purple opacity-5 rounded-full blur-[120px]"></div>
+    </div>
+
+    <!-- Notification Toast -->
+    <div id="toast" class="fixed bottom-6 right-6 z-50 bg-slate-900 border border-terminal-neon/30 text-slate-100 px-5 py-3 rounded-lg shadow-xl flex items-center space-x-3 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+        <span class="w-2 h-2 rounded-full bg-terminal-neon animate-ping"></span>
+        <span id="toast-message" class="font-mono text-xs">Copied to clipboard!</span>
+    </div>
+
+    <!-- Top Grid Banner & Shell -->
+    <header class="relative border-b border-slate-800/80 bg-slate-950/60 backdrop-blur-md z-10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col md:flex-row items-center justify-between gap-4">
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 rounded-lg bg-slate-900 border border-terminal-neon/40 flex items-center justify-center glow-effect">
+                    <span class="font-mono text-terminal-neon font-bold text-lg animate-pulse">&gt;_</span>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold font-mono tracking-tight flex items-center gap-2">
+                        n8n <span class="text-terminal-neon font-normal text-sm px-2 py-0.5 rounded bg-terminal-neon/10 border border-terminal-neon/20">Render-Deploy-v1.0</span>
+                    </h1>
+                    <p class="text-xs text-slate-400">Zero-Cost Workflow Automation Blueprint</p>
+                </div>
+            </div>
+            
+            <!-- Quick Progress Stats Bar -->
+            <div class="flex items-center gap-3 bg-slate-900/90 border border-slate-800 rounded-lg px-4 py-2 w-full md:w-auto">
+                <div class="w-full md:w-40 bg-slate-950 rounded-full h-1.5 overflow-hidden border border-slate-800">
+                    <div id="progress-bar-fill" class="bg-terminal-neon h-full w-0 transition-all duration-300"></div>
+                </div>
+                <span id="progress-text" class="font-mono text-xs text-terminal-neon min-w-[50px] text-right">0% DONE</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 relative z-10">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            
+            <!-- STICKY SIDE NAVIGATION / PROGRESS HUB -->
+            <aside class="lg:col-span-3 lg:sticky lg:top-24 space-y-6">
+                <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-5 backdrop-blur-md">
+                    <h3 class="font-mono text-xs font-semibold text-slate-400 uppercase tracking-widest mb-4 flex items-center justify-between">
+                        <span>Deploy Roadmap</span>
+                        <span class="text-terminal-neon">Steps</span>
+                    </h3>
+                    
+                    <nav class="space-y-1" aria-label="Sidebar">
+                        <a href="#intro" class="toc-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-150 text-terminal-neon bg-terminal-neon/5 font-medium border-l-2 border-terminal-neon" data-section="intro">
+                            <span class="font-mono text-xs opacity-60">00.</span> Overview
+                        </a>
+                        <a href="#blueprint" class="toc-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-400 hover:text-slate-200 transition-all duration-150 border-l-2 border-transparent" data-section="blueprint">
+                            <span class="font-mono text-xs opacity-60">01.</span> Setup Architecture
+                        </a>
+                        <a href="#github" class="toc-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-400 hover:text-slate-200 transition-all duration-150 border-l-2 border-transparent" data-section="github">
+                            <span class="font-mono text-xs opacity-60">02.</span> GitHub Setup
+                        </a>
+                        <a href="#configs" class="toc-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-400 hover:text-slate-200 transition-all duration-150 border-l-2 border-transparent" data-section="configs">
+                            <span class="font-mono text-xs opacity-60">03.</span> Config Files
+                        </a>
+                        <a href="#database" class="toc-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-400 hover:text-slate-200 transition-all duration-150 border-l-2 border-transparent" data-section="database">
+                            <span class="font-mono text-xs opacity-60">04.</span> Database Init
+                        </a>
+                        <a href="#deploy" class="toc-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-400 hover:text-slate-200 transition-all duration-150 border-l-2 border-transparent" data-section="deploy">
+                            <span class="font-mono text-xs opacity-60">05.</span> Render Launch
+                        </a>
+                        <a href="#quirks" class="toc-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-400 hover:text-slate-200 transition-all duration-150 border-l-2 border-transparent" data-section="quirks">
+                            <span class="font-mono text-xs opacity-60">06.</span> Render Quirks
+                        </a>
+                        <a href="#login" class="toc-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-400 hover:text-slate-200 transition-all duration-150 border-l-2 border-transparent" data-section="login">
+                            <span class="font-mono text-xs opacity-60">07.</span> Verification
+                        </a>
+                        <a href="#maintenance" class="toc-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-400 hover:text-slate-200 transition-all duration-150 border-l-2 border-transparent" data-section="maintenance">
+                            <span class="font-mono text-xs opacity-60">08.</span> Maintenance
+                        </a>
+                    </nav>
+                </div>
+
+                <!-- Live Config Helper Widget -->
+                <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-5 backdrop-blur-md">
+                    <h4 class="font-mono text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2 flex items-center gap-2">
+                        <span class="w-1.5 h-1.5 rounded-full bg-terminal-neon animate-pulse"></span>
+                        Interactive Helper
+                    </h4>
+                    <p class="text-xs text-slate-400 mb-4">Enter details below to customize all code blocks instantly.</p>
+                    
+                    <div class="space-y-3">
+                        <div>
+                            <label class="block text-[10px] font-mono text-slate-400 uppercase tracking-wider mb-1">GitHub Username</label>
+                            <input type="text" id="username-injector" placeholder="Octocat" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-1 focus:ring-terminal-neon focus:border-terminal-neon transition-all font-mono">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-mono text-slate-400 uppercase tracking-wider mb-1">Render App Name</label>
+                            <input type="text" id="app-name-injector" placeholder="n8n-automation-server" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-1 focus:ring-terminal-neon focus:border-terminal-neon transition-all font-mono">
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- MAIN CONTENT BLOCK -->
+            <main class="lg:col-span-9 space-y-12">
+                
+                <!-- INTRO PANEL (SECTION 00) -->
+                <section id="intro" class="bg-slate-950/40 border border-slate-800/80 rounded-2xl p-6 sm:p-8 relative overflow-hidden terminal-grid scroll-mt-24">
+                    <div class="absolute top-0 right-0 p-3 bg-slate-900 border-b border-l border-slate-800 rounded-bl-xl font-mono text-xs text-terminal-neon">
+                        MODE: BEGINNER_FRIENDLY
+                    </div>
+                    <div class="space-y-4 max-w-3xl">
+                        <div class="inline-flex items-center space-x-2 bg-terminal-neon/10 border border-terminal-neon/20 px-3 py-1 rounded-full text-xs font-mono text-terminal-neon">
+                            <span>$ curl -s https://n8n-render-guide</span>
+                            <span class="animate-pulse">_</span>
+                        </div>
+                        <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight">
+                            Host <span class="text-transparent bg-clip-text bg-gradient-to-r from-terminal-neon to-cyan-400 font-mono">n8n</span> for Free on Render via GitHub
+                        </h2>
+                        <p class="text-slate-300 text-sm sm:text-base leading-relaxed">
+                            Welcome! This step-by-step masterclass will guide you through deploying your own private instance of <strong class="text-slate-100">n8n</strong>—the industry-leading node-based workflow automation tool—completely for free on Render's cloud servers.
+                        </p>
+                        <p class="text-slate-400 text-sm leading-relaxed">
+                            We have tailored this walkthrough specifically for non-technical creators and absolute beginners. You will encounter clear configuration inputs, automatic validation tools, and robust coping strategies for all server constraints. Let's get began.
+                        </p>
+                    </div>
+                </section>
+
+                <!-- SECTION 1: BLUEPRINT (CHOOSE YOUR JOURNEY) -->
+                <section id="blueprint" class="scroll-mt-24">
+                    <div class="flex items-center space-x-3 mb-6">
+                        <span class="font-mono text-terminal-neon text-lg font-bold">01/</span>
+                        <h3 class="text-xl sm:text-2xl font-bold tracking-tight">The Blueprint (Choose Your Storage Path)</h3>
+                    </div>
+                    
+                    <p class="text-slate-300 text-sm mb-6 leading-relaxed">
+                        Render’s free tier is container-based and has <strong class="text-slate-100">ephemeral storage</strong>. This means any local file modifications vanish when your server restarts or updates. Choose how you will back up and persistent your workflows below:
+                    </p>
+
+                    <!-- Interactive Architecture Tab Switcher -->
+                    <div class="border border-slate-800 rounded-xl overflow-hidden bg-slate-950/60">
+                        <div class="flex border-b border-slate-800 bg-slate-900/40">
+                            <button id="tab-opt-a" onclick="switchBlueprintTab('A')" class="flex-1 py-4 px-4 text-center font-mono text-sm border-b-2 border-terminal-neon text-terminal-neon bg-slate-950/50 focus:outline-none transition-all duration-200">
+                                OPTION A: SQLite (Quick & Limited)
+                            </button>
+                            <button id="tab-opt-b" onclick="switchBlueprintTab('B')" class="flex-1 py-4 px-4 text-center font-mono text-sm border-b-2 border-transparent text-slate-400 hover:text-slate-200 focus:outline-none transition-all duration-200">
+                                OPTION B: Neon Postgres (Recommended)
+                            </button>
+                        </div>
+                        
+                        <div class="p-6 space-y-4">
+                            <!-- Option A Pane -->
+                            <div id="pane-opt-a" class="space-y-4">
+                                <div class="flex items-center justify-between">
+                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-mono bg-amber-500/10 border border-amber-500/20 text-amber-400">
+                                        ⏱️ Setup: 5 mins
+                                    </span>
+                                    <span class="text-xs text-amber-500 font-mono">Fast but Risky</span>
+                                </div>
+                                <h4 class="text-lg font-semibold text-slate-100">Simple SQLite Setup</h4>
+                                <p class="text-slate-400 text-sm leading-relaxed">
+                                    This route requires absolutely no external services. n8n will store database configuration inside an internal SQLite file. 
+                                </p>
+                                <div class="bg-red-500/10 border border-red-500/20 rounded-lg p-4 text-xs text-red-300 space-y-2">
+                                    <strong class="text-red-400 block font-mono">⚠️ THE MAJOR CATCH:</strong>
+                                    Render restarts free tier servers at least once a day, and anytime you update configuration. Each restart <span class="underline decoration-red-400">will erase all workflows and credentials</span> unless you manually download database backups.
+                                </div>
+                                <div class="text-xs font-mono text-slate-400 border-l-2 border-slate-700 pl-3">
+                                    Ideal for: Evaluating the n8n interface, educational learning, or brief testing scenarios.
+                                </div>
+                            </div>
+
+                            <!-- Option B Pane (Active by default click or vice versa) -->
+                            <div id="pane-opt-b" class="hidden space-y-4">
+                                <div class="flex items-center justify-between">
+                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-mono bg-terminal-neon/10 border border-terminal-neon/20 text-terminal-neon">
+                                        🛡️ Setup: 10 mins
+                                    </span>
+                                    <span class="text-xs text-terminal-neon font-mono">Production-Ready & Safe</span>
+                                </div>
+                                <h4 class="text-lg font-semibold text-slate-100">Neon PostgreSQL Cloud Integration</h4>
+                                <p class="text-slate-400 text-sm leading-relaxed">
+                                    This option connects n8n to a free cloud Postgres database hosted on Neon.tech. 
+                                </p>
+                                <div class="bg-terminal-neon/5 border border-terminal-neon/10 rounded-lg p-4 text-xs text-emerald-300 space-y-2">
+                                    <strong class="text-terminal-neon block font-mono">✅ CORE ADVANTAGE:</strong>
+                                    Your triggers, integrations, credentials, and workflows are securely stored on Neon forever. If Render sleeps, restarts, or undergoes container updates, your data remains perfectly preserved.
+                                </div>
+                                <div class="text-xs font-mono text-slate-400 border-l-2 border-terminal-neon/55 pl-3">
+                                    Ideal for: Productive automation tasks, long-term personal utilities, and real workflows.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- SECTION 2: CREATE YOUR GITHUB REPO -->
+                <section id="github" class="scroll-mt-24 space-y-6">
+                    <div class="flex items-center space-x-3">
+                        <span class="font-mono text-terminal-neon text-lg font-bold">02/</span>
+                        <h3 class="text-xl sm:text-2xl font-bold tracking-tight">Create Your GitHub Repository</h3>
+                    </div>
+
+                    <p class="text-slate-300 text-sm leading-relaxed">
+                        We will build a private space on GitHub where Render can fetch configuration data and build your deployment container automatically.
+                    </p>
+
+                    <!-- Interactive Checklist -->
+                    <div class="bg-slate-900/40 border border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
+                        <div class="flex items-start gap-3 p-3 bg-slate-950/60 border border-slate-800/80 rounded-lg cursor-pointer transition-all hover:bg-slate-900/50" onclick="toggleCheckItem(this)">
+                            <div class="mt-1 flex items-center justify-center w-5 h-5 rounded border border-slate-700 bg-slate-900 text-terminal-neon transition-colors select-none">
+                                <span class="check-icon hidden font-mono text-xs font-extrabold">✓</span>
+                            </div>
+                            <div class="text-sm">
+                                <h4 class="font-semibold text-slate-200">Step 1: Authenticate on GitHub</h4>
+                                <p class="text-xs text-slate-400">Head to <a href="https://github.com" target="_blank" class="text-terminal-neon hover:underline">GitHub.com</a> and sign in. Create a free account if you don't have one.</p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-start gap-3 p-3 bg-slate-950/60 border border-slate-800/80 rounded-lg cursor-pointer transition-all hover:bg-slate-900/50" onclick="toggleCheckItem(this)">
+                            <div class="mt-1 flex items-center justify-center w-5 h-5 rounded border border-slate-700 bg-slate-900 text-terminal-neon transition-colors select-none">
+                                <span class="check-icon hidden font-mono text-xs font-extrabold">✓</span>
+                            </div>
+                            <div class="text-sm">
+                                <h4 class="font-semibold text-slate-200">Step 2: Generate New Repo</h4>
+                                <p class="text-xs text-slate-400">In the top-right menu, click the <strong class="text-slate-100">+</strong> icon and click <strong class="text-slate-100">New repository</strong>.</p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-start gap-3 p-3 bg-slate-950/60 border border-slate-800/80 rounded-lg cursor-pointer transition-all hover:bg-slate-900/50" onclick="toggleCheckItem(this)">
+                            <div class="mt-1 flex items-center justify-center w-5 h-5 rounded border border-slate-700 bg-slate-900 text-terminal-neon transition-colors select-none">
+                                <span class="check-icon hidden font-mono text-xs font-extrabold">✓</span>
+                            </div>
+                            <div class="text-sm">
+                                <h4 class="font-semibold text-slate-200">Step 3: Define Parameters</h4>
+                                <p class="text-xs text-slate-400">Configure these properties: Repo Name: <code class="bg-slate-900 text-terminal-neon text-xs px-1.5 py-0.5 rounded font-mono">my-n8n-render</code>. Set access to <strong class="text-slate-100">Private</strong>.</p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-start gap-3 p-3 bg-slate-950/60 border border-slate-800/80 rounded-lg cursor-pointer transition-all hover:bg-slate-900/50" onclick="toggleCheckItem(this)">
+                            <div class="mt-1 flex items-center justify-center w-5 h-5 rounded border border-slate-700 bg-slate-900 text-terminal-neon transition-colors select-none">
+                                <span class="check-icon hidden font-mono text-xs font-extrabold">✓</span>
+                            </div>
+                            <div class="text-sm">
+                                <h4 class="font-semibold text-slate-200">Step 4: Initialize Files</h4>
+                                <p class="text-xs text-slate-400">Check the option to <strong class="text-slate-100">Add a README file</strong>, then scroll and click <strong class="text-slate-100">Create repository</strong>.</p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- SECTION 3: ADD THE CONFIGURATION FILES -->
+                <section id="configs" class="scroll-mt-24 space-y-6">
+                    <div class="flex items-center space-x-3">
+                        <span class="font-mono text-terminal-neon text-lg font-bold">03/</span>
+                        <h3 class="text-xl sm:text-2xl font-bold tracking-tight">Add the Configuration Files</h3>
+                    </div>
+
+                    <p class="text-slate-300 text-sm leading-relaxed">
+                        We will construct two config files directly inside the web browser interface on GitHub. Let's make them perfect:
+                    </p>
+
+                    <!-- File 1: Dockerfile Card -->
+                    <div class="bg-slate-950/80 border border-slate-800 rounded-xl overflow-hidden shadow-lg">
+                        <div class="bg-slate-900/70 border-b border-slate-800 px-5 py-3 flex items-center justify-between">
+                            <div class="flex items-center space-x-2">
+                                <span class="w-3 h-3 rounded-full bg-red-500/80"></span>
+                                <span class="w-3 h-3 rounded-full bg-yellow-500/80"></span>
+                                <span class="w-3 h-3 rounded-full bg-green-500/80"></span>
+                                <span class="font-mono text-xs text-slate-400 ml-2">Dockerfile</span>
+                            </div>
+                            <button onclick="copyToClipboard('dockerfile-code')" class="text-xs font-mono text-terminal-neon hover:text-white transition-all bg-terminal-neon/10 border border-terminal-neon/20 px-2.5 py-1 rounded">
+                                COPY CODE
+                            </button>
+                        </div>
+                        <div class="p-5 font-mono text-xs overflow-x-auto text-slate-300 bg-slate-950">
+                            <pre id="dockerfile-code" class="leading-relaxed">FROM docker.n8n.io/n8nio/n8n:latest
+
+# Render dynamically assigns a port at startup
+EXPOSE 5678
+
+CMD ["n8n", "start"]</pre>
+                        </div>
+                        <div class="p-4 bg-slate-900/30 border-t border-slate-800 text-xs text-slate-400">
+                            <strong>How-to:</strong> Inside your GitHub Repo, click <strong class="text-slate-200">Add File &gt; Create new file</strong>, set file name to <code class="bg-slate-900 text-terminal-neon px-1 rounded">Dockerfile</code>, copy-paste block above, and commit.
+                        </div>
+                    </div>
+
+                    <!-- File 2: render.yaml Card with live injector -->
+                    <div class="bg-slate-950/80 border border-slate-800 rounded-xl overflow-hidden shadow-lg mt-6">
+                        <div class="bg-slate-900/70 border-b border-slate-800 px-5 py-3 flex items-center justify-between">
+                            <div class="flex items-center space-x-2">
+                                <span class="w-3 h-3 rounded-full bg-red-500/80"></span>
+                                <span class="w-3 h-3 rounded-full bg-yellow-500/80"></span>
+                                <span class="w-3 h-3 rounded-full bg-green-500/80"></span>
+                                <span class="font-mono text-xs text-slate-400 ml-2">render.yaml (Dynamic Blueprint)</span>
+                            </div>
+                            <button onclick="copyToClipboard('yaml-code')" class="text-xs font-mono text-terminal-neon hover:text-white transition-all bg-terminal-neon/10 border border-terminal-neon/20 px-2.5 py-1 rounded">
+                                COPY CODE
+                            </button>
+                        </div>
+                        <div class="p-5 font-mono text-xs overflow-x-auto text-slate-300 bg-slate-950">
+                            <pre id="yaml-code" class="leading-relaxed">services:
+  - type: web
+    name: <span class="text-terminal-neon" id="yaml-app-name">n8n-automation-server</span>
+    env: docker
+    repo: https://github.com/<span class="text-terminal-neon" id="yaml-username">YOUR_GITHUB_USERNAME</span>/my-n8n-render
+    plan: free
+    region: oregon
+    envVars:
+      - key: N8N_SECURE_COOKIE
+        value: "false"
+      - key: WEBHOOK_URL
+        value: https://<span class="text-terminal-neon" id="yaml-app-name-url">n8n-automation-server</span>.onrender.com/ # Webhook reference URL</pre>
+                        </div>
+                        <div class="p-4 bg-slate-900/30 border-t border-slate-800 text-xs text-slate-400">
+                            <strong>Note:</strong> Set file name to <code class="bg-slate-900 text-terminal-neon px-1 rounded">render.yaml</code>, copy-paste, and click <strong class="text-slate-200">Commit changes</strong>.
+                        </div>
+                    </div>
+                </section>
+
+                <!-- SECTION 4: DATABASE SETUP -->
+                <section id="database" class="scroll-mt-24 space-y-6">
+                    <div class="flex items-center space-x-3">
+                        <span class="font-mono text-terminal-neon text-lg font-bold">04/</span>
+                        <h3 class="text-xl sm:text-2xl font-bold tracking-tight">Database Init (For Option B Setup)</h3>
+                    </div>
+
+                    <div class="bg-amber-500/10 border border-amber-500/20 text-amber-300 rounded-xl p-5 text-sm leading-relaxed space-y-2">
+                        <strong class="font-mono text-amber-400 block">🛑 SKIP ALERT:</strong>
+                        If you chose <strong class="text-slate-100">Option A (SQLite)</strong>, skip this section entirely! You do not need an external Postgres connection. Click below to fast track.
+                        <div class="pt-2">
+                            <a href="#deploy" class="inline-flex items-center font-mono text-xs text-terminal-neon bg-terminal-neon/10 border border-terminal-neon/20 px-3 py-1.5 rounded hover:bg-terminal-neon/20 transition-all">Go to Section 05 &gt;</a>
+                        </div>
+                    </div>
+
+                    <p class="text-slate-300 text-sm leading-relaxed">
+                        To maintain a database for n8n that runs forever-free, avoid Render’s native free database (as Render automatically deletes free databases after 30 days). We will use Neon, a premium serverless Postgres host.
+                    </p>
+
+                    <!-- Neon Guide Steps -->
+                    <div class="border border-slate-800 rounded-xl p-5 bg-slate-950/40 space-y-4">
+                        <ol class="list-decimal list-inside space-y-3 text-slate-300 text-sm">
+                            <li>Create your free cluster at <a href="https://neon.tech/" target="_blank" class="text-terminal-neon hover:underline font-semibold">Neon.tech</a>.</li>
+                            <li>Configure a database named <code class="bg-slate-900 px-1 py-0.5 rounded font-mono text-xs text-terminal-neon">n8n-db</code> in a geographic region closest to Oregon or Frankfurt.</li>
+                            <li>Locate your Postgres **Connection String** inside the Neon Dashboard console. It looks like this:
+                                <div class="mt-2 p-3 bg-slate-900 border border-slate-800 rounded-md font-mono text-xs text-slate-400 overflow-x-auto selection:bg-slate-700">
+                                    postgres://alex:dbpassword@ep-cool-pool-1234.us-west-2.aws.neon.tech/neondb?sslmode=require
+                                </div>
+                            </li>
+                        </ol>
+
+                        <!-- Live Postgres String Splitter Utility (HIGH VALUE TOOL) -->
+                        <div class="mt-6 border border-slate-800 rounded-xl p-5 bg-slate-900/60 space-y-4">
+                            <h4 class="font-mono text-xs font-semibold text-terminal-neon uppercase tracking-wider flex items-center gap-2">
+                                🔧 Dynamic Postgres URI Parser
+                            </h4>
+                            <p class="text-xs text-slate-400">
+                                Paste your Neon.tech connection string below. The tool will parse and format the required Render key-value inputs instantly to avoid user errors!
+                            </p>
+                            
+                            <input type="text" id="neon-uri" oninput="parseNeonURI()" placeholder="postgres://user:pass@host/db" class="w-full bg-slate-950 border border-slate-700 rounded px-4 py-2 text-xs font-mono text-slate-100 focus:outline-none focus:ring-1 focus:ring-terminal-neon">
+                            
+                            <!-- Split results rendering -->
+                            <div id="parse-output" class="hidden space-y-2 border-t border-slate-800 pt-3">
+                                <p class="text-xs text-slate-300 font-semibold mb-2">Configure these values in Render Environment Setup:</p>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs font-mono">
+                                    <div class="bg-slate-950 p-2.5 rounded border border-slate-800 flex justify-between items-center">
+                                        <span><strong class="text-slate-400">DB_TYPE:</strong> <code class="text-terminal-neon">postgresdb</code></span>
+                                        <button onclick="copyText('postgresdb')" class="text-[10px] text-slate-500 hover:text-terminal-neon">[Copy]</button>
+                                    </div>
+                                    <div class="bg-slate-950 p-2.5 rounded border border-slate-800 flex justify-between items-center">
+                                        <span><strong class="text-slate-400">DB_POSTGRESDB_HOST:</strong> <code class="text-terminal-neon" id="out-host">-</code></span>
+                                        <button onclick="copyText(document.getElementById('out-host').innerText)" class="text-[10px] text-slate-500 hover:text-terminal-neon">[Copy]</button>
+                                    </div>
+                                    <div class="bg-slate-950 p-2.5 rounded border border-slate-800 flex justify-between items-center">
+                                        <span><strong class="text-slate-400">DB_POSTGRESDB_USER:</strong> <code class="text-terminal-neon" id="out-user">-</code></span>
+                                        <button onclick="copyText(document.getElementById('out-user').innerText)" class="text-[10px] text-slate-500 hover:text-terminal-neon">[Copy]</button>
+                                    </div>
+                                    <div class="bg-slate-950 p-2.5 rounded border border-slate-800 flex justify-between items-center">
+                                        <span><strong class="text-slate-400">DB_POSTGRESDB_PASSWORD:</strong> <code class="text-terminal-neon" id="out-pass">-</code></span>
+                                        <button onclick="copyText(document.getElementById('out-pass').innerText)" class="text-[10px] text-slate-500 hover:text-terminal-neon">[Copy]</button>
+                                    </div>
+                                    <div class="bg-slate-950 p-2.5 rounded border border-slate-800 flex justify-between items-center font-mono col-span-1 md:col-span-2">
+                                        <span class="truncate"><strong class="text-slate-400">DB_POSTGRESDB_DATABASE:</strong> <code class="text-terminal-neon" id="out-db">-</code></span>
+                                        <button onclick="copyText(document.getElementById('out-db').innerText)" class="text-[10px] text-slate-500 hover:text-terminal-neon flex-shrink-0">[Copy]</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- SECTION 5: DEPLOYING TO RENDER -->
+                <section id="deploy" class="scroll-mt-24 space-y-6">
+                    <div class="flex items-center space-x-3">
+                        <span class="font-mono text-terminal-neon text-lg font-bold">05/</span>
+                        <h3 class="text-xl sm:text-2xl font-bold tracking-tight">Deploying to Render</h3>
+                    </div>
+
+                    <p class="text-slate-300 text-sm leading-relaxed">
+                        With your repository correctly configured, let’s hook up Render to read your configuration code and spin up the machine container.
+                    </p>
+
+                    <!-- Render interactive deployment sequence -->
+                    <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
+                        <div class="flex items-start gap-4">
+                            <span class="font-mono text-xs px-2 py-1 bg-slate-900 border border-slate-800 text-terminal-neon rounded">5.1</span>
+                            <div class="text-sm">
+                                <h4 class="font-semibold text-slate-100">Establish Account Context</h4>
+                                <p class="text-xs text-slate-400 mt-1">Visit <a href="https://render.com" target="_blank" class="text-terminal-neon hover:underline">Render.com</a> and sign in. <strong class="text-slate-200">Sign Up using GitHub</strong> to instantly tie deployment rights between accounts.</p>
+                            </div>
+                        </div>
+                        
+                        <div class="border-l border-slate-800 h-6 ml-5"></div>
+
+                        <div class="flex items-start gap-4">
+                            <span class="font-mono text-xs px-2 py-1 bg-slate-900 border border-slate-800 text-terminal-neon rounded">5.2</span>
+                            <div class="text-sm">
+                                <h4 class="font-semibold text-slate-100">Initialize the Blueprint Instance</h4>
+                                <p class="text-xs text-slate-400 mt-1">In your dashboard, click <strong class="text-slate-200">Blueprints &gt; New Blueprint Instance</strong>. Find your repository <code class="bg-slate-900 text-terminal-neon px-1 rounded">my-n8n-render</code> and click <strong class="text-slate-200">Connect</strong>.</p>
+                            </div>
+                        </div>
+
+                        <div class="border-l border-slate-800 h-6 ml-5"></div>
+
+                        <div class="flex items-start gap-4">
+                            <span class="font-mono text-xs px-2 py-1 bg-slate-900 border border-slate-800 text-terminal-neon rounded">5.3</span>
+                            <div class="text-sm">
+                                <h4 class="font-semibold text-slate-100">Input App Environment Variables</h4>
+                                <p class="text-xs text-slate-400 mt-1">Scroll to the variable configuration panel. Choose your configuration parameters:</p>
+                                
+                                <div class="mt-4 bg-slate-900 rounded-lg overflow-hidden border border-slate-800">
+                                    <div class="bg-slate-950 border-b border-slate-800 p-3 text-xs font-mono font-semibold text-slate-400">
+                                        Render Environment Panel
+                                    </div>
+                                    <div class="p-4 space-y-4">
+                                        <div>
+                                            <span class="text-xs font-mono font-semibold text-amber-400 block mb-1">🟢 IF RUNNING OPTION A (SQLite):</span>
+                                            <p class="text-xs text-slate-400">No custom variable definitions needed. Scroll down and click **Deploy**!</p>
+                                        </div>
+                                        <hr class="border-slate-800">
+                                        <div>
+                                            <span class="text-xs font-mono font-semibold text-terminal-neon block mb-1">🔵 IF RUNNING OPTION B (Neon Postgres):</span>
+                                            <p class="text-xs text-slate-400 mb-2">Configure these environment keys manually on Render's dashboard interface:</p>
+                                            
+                                            <table class="w-full text-left font-mono text-[11px] border border-slate-800 text-slate-300">
+                                                <thead class="bg-slate-950 text-slate-400">
+                                                    <tr>
+                                                        <th class="p-2 border-b border-r border-slate-800">VARIABLE KEY</th>
+                                                        <th class="p-2 border-b border-slate-800">REQUIRED VALUE</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    <tr class="border-b border-slate-800">
+                                                        <td class="p-2 border-r border-slate-800 text-terminal-neon font-bold">DB_TYPE</td>
+                                                        <td class="p-2">postgresdb</td>
+                                                    </tr>
+                                                    <tr class="border-b border-slate-800">
+                                                        <td class="p-2 border-r border-slate-800 text-terminal-neon font-bold">DB_POSTGRESDB_HOST</td>
+                                                        <td class="p-2 text-slate-500">&lt;Your Neon Host Name&gt;</td>
+                                                    </tr>
+                                                    <tr class="border-b border-slate-800">
+                                                        <td class="p-2 border-r border-slate-800 text-terminal-neon font-bold">DB_POSTGRESDB_USER</td>
+                                                        <td class="p-2 text-slate-500">&lt;Your Neon DB Username&gt;</td>
+                                                    </tr>
+                                                    <tr class="border-b border-slate-800">
+                                                        <td class="p-2 border-r border-slate-800 text-terminal-neon font-bold">DB_POSTGRESDB_PASSWORD</td>
+                                                        <td class="p-2 text-slate-500">&lt;Your Neon DB Account Password&gt;</td>
+                                                    </tr>
+                                                    <tr>
+                                                        <td class="p-2 border-r border-slate-800 text-terminal-neon font-bold">DB_POSTGRESDB_DATABASE</td>
+                                                        <td class="p-2">neondb</td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- SECTION 6: COPING WITH RENDER'S QUIRKS -->
+                <section id="quirks" class="scroll-mt-24 space-y-6">
+                    <div class="flex items-center space-x-3">
+                        <span class="font-mono text-terminal-neon text-lg font-bold">06/</span>
+                        <h3 class="text-xl sm:text-2xl font-bold tracking-tight">Coping with Render's Quirks</h3>
+                    </div>
+
+                    <p class="text-slate-300 text-sm leading-relaxed">
+                        Render’s Free Plan is brilliant, but it contains engineering guardrails. Here is how to configure around them:
+                    </p>
+
+                    <!-- Terminal Style Sandbox explaining Sleep Mode and Webhook delays -->
+                    <div class="bg-slate-950 border border-slate-800 rounded-xl overflow-hidden shadow-2xl">
+                        <div class="bg-slate-900 border-b border-slate-800 px-5 py-3 flex items-center justify-between">
+                            <span class="font-mono text-xs text-terminal-neon">CONSOLE LOGS: Render Free Limits</span>
+                            <span class="flex items-center space-x-1">
+                                <span class="w-2 h-2 rounded-full bg-terminal-neon animate-ping"></span>
+                                <span class="text-[10px] text-slate-500 font-mono">LIVE_MONITOR</span>
+                            </span>
+                        </div>
+                        <div class="p-5 font-mono text-xs text-slate-400 space-y-4">
+                            <div class="space-y-1">
+                                <p class="text-terminal-neon">[WARN] Quirk 1: Server Cold Starting (Inactivity Spin-down)</p>
+                                <p class="text-slate-500 leading-relaxed pl-4">
+                                    If you leave the n8n tab closed for over 15 minutes, Render places your service instance to sleep. Next request takes ~45 seconds to wake up.
+                                </p>
+                            </div>
+                            <div class="space-y-1">
+                                <p class="text-terminal-neon">[WARN] Quirk 2: Webhook Trigger Failures</p>
+                                <p class="text-slate-500 leading-relaxed pl-4">
+                                    While the server sleeps, random webhooks (Stripe, Typeform, etc) could time out when trying to trigger workflows.
+                                </p>
+                            </div>
+                            <div class="space-y-2 border-t border-slate-800/80 pt-3">
+                                <p class="text-slate-200 font-semibold">[FIX] Implementation Strategies:</p>
+                                <ul class="list-disc list-inside space-y-1 pl-2 text-slate-400">
+                                    <li>Setup a free account on <a href="https://uptimerobot.com" target="_blank" class="text-terminal-neon hover:underline">UptimeRobot</a>. Set a ping monitor targeting your n8n public URL every 14 minutes.</li>
+                                    <li>If working in production scenarios, upgrade Render to their $7/mo tier to prevent sleep and timeouts completely.</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- SECTION 7: THE FINAL LOGIN SCREEN -->
+                <section id="login" class="scroll-mt-24 space-y-6">
+                    <div class="flex items-center space-x-3">
+                        <span class="font-mono text-terminal-neon text-lg font-bold">07/</span>
+                        <h3 class="text-xl sm:text-2xl font-bold tracking-tight">The Final Login Screen</h3>
+                    </div>
+
+                    <p class="text-slate-300 text-sm leading-relaxed">
+                        Once Render finishes compiling, it takes about 2 to 4 minutes to show the green **`Deploy Successful`** log.
+                    </p>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-center bg-slate-950/40 border border-slate-800 rounded-xl p-6">
+                        <div class="space-y-3 text-sm text-slate-300">
+                            <h4 class="font-bold text-slate-100 text-base">Claiming Your Instance:</h4>
+                            <ol class="list-decimal list-inside space-y-2 text-xs">
+                                <li>Click your active web service link in Render dashboard (e.g., <code class="text-terminal-neon">https://your-service.onrender.com</code>).</li>
+                                <li>The n8n owner setup interface will pop up.</li>
+                                <li>Input your desired login credentials and a strong administrative security password.</li>
+                                <li>Access your private workspace! 🎉</li>
+                            </ol>
+                        </div>
+                        
+                        <!-- ASCII Art of n8n Console Login Success -->
+                        <div class="bg-slate-950 p-4 rounded border border-slate-800 font-mono text-[10px] text-terminal-neon leading-tight">
+<span class="text-slate-500">n8n Automation Engine Boot...</span>
++----------------------------------------+
+|                                        |
+|  [  n8n Owner Account Setup Active ]   |
+|                                        |
+|  Admin User: admin@yourdomain.com      |
+|  Password:   **************** |
+|                                        |
+|  [     Click - Setup workspace     ]   |
++----------------------------------------+
+Status: CONNECTED_SUCCESSFULLY
+                        </div>
+                    </div>
+                </section>
+
+                <!-- SECTION 8: MAINTENANCE & BEST PRACTICES -->
+                <section id="maintenance" class="scroll-mt-24 space-y-6">
+                    <div class="flex items-center space-x-3">
+                        <span class="font-mono text-terminal-neon text-lg font-bold">08/</span>
+                        <h3 class="text-xl sm:text-2xl font-bold tracking-tight">Maintenance & Best Practices</h3>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-3">
+                            <h4 class="font-mono text-xs font-semibold text-terminal-neon uppercase tracking-wider">
+                                🔗 Webhook URL Configuration
+                            </h4>
+                            <p class="text-xs text-slate-300 leading-relaxed">
+                                Once live, copy your exact <code class="text-terminal-neon font-mono">onrender.com</code> URL. Go back to your GitHub repository and edit the <code class="bg-slate-950 px-1 rounded">render.yaml</code> blueprint. Update the <code class="text-terminal-neon">WEBHOOK_URL</code> value with your actual live domain.
+                            </p>
+                        </div>
+
+                        <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-3">
+                            <h4 class="font-mono text-xs font-semibold text-terminal-neon uppercase tracking-wider">
+                                💾 SQLite Workflows Export (Option A)
+                            </h4>
+                            <p class="text-xs text-slate-300 leading-relaxed">
+                                If you chose Option A, remember to click the **Three Dots Menu** inside your workflows dashboard frequently and click **Download JSON Backup**. Save copies locally on your device to avoid server wipe-out!
+                            </p>
+                        </div>
+                    </div>
+                </section>
+
+            </main>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-900/60 bg-slate-950/80 mt-20 relative z-10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 text-center text-xs text-slate-500 font-mono">
+            <p>Made with 💻 for the Automators Guild. n8n and Render deployment v1.0. All code available under free licensing.</p>
+        </div>
+    </footer>
+
+    <!-- Interactive JS Script Logic -->
+    <script>
+        // Track completed checklist items
+        let totalSteps = 4;
+        let checkedSteps = 0;
+
+        function toggleCheckItem(element) {
+            const checkIcon = element.querySelector('.check-icon');
+            const isChecked = !checkIcon.classList.contains('hidden');
+            
+            if (isChecked) {
+                checkIcon.classList.add('hidden');
+                element.classList.remove('step-checked');
+                checkedSteps = Math.max(0, checkedSteps - 1);
+            } else {
+                checkIcon.classList.remove('hidden');
+                element.classList.add('step-checked');
+                checkedSteps = Math.min(totalSteps, checkedSteps + 1);
+            }
+            updateProgressBar();
+        }
+
+        function updateProgressBar() {
+            const percentage = Math.round((checkedSteps / totalSteps) * 100);
+            const fill = document.getElementById('progress-bar-fill');
+            const text = document.getElementById('progress-text');
+            
+            fill.style.width = percentage + '%';
+            text.innerText = percentage + '% DONE';
+        }
+
+        // Sidebar highlighters during scroll
+        window.addEventListener('DOMContentLoaded', () => {
+            const sections = document.querySelectorAll('section');
+            const navLinks = document.querySelectorAll('.toc-link');
+
+            window.addEventListener('scroll', () => {
+                let current = 'intro';
+                
+                sections.forEach(section => {
+                    const sectionTop = section.offsetTop;
+                    const sectionHeight = section.clientHeight;
+                    if (pageYOffset >= (sectionTop - 150)) {
+                        current = section.getAttribute('id');
+                    }
+                });
+
+                navLinks.forEach(link => {
+                    link.classList.remove('text-terminal-neon', 'bg-terminal-neon/5', 'font-medium', 'border-terminal-neon');
+                    link.classList.add('text-slate-400', 'border-transparent');
+                    if (link.getAttribute('data-section') === current) {
+                        link.classList.remove('text-slate-400', 'border-transparent');
+                        link.classList.add('text-terminal-neon', 'bg-terminal-neon/5', 'font-medium', 'border-terminal-neon');
+                    }
+                });
+            });
+        });
+
+        // Tab switcher
+        function switchBlueprintTab(option) {
+            const tabA = document.getElementById('tab-opt-a');
+            const tabB = document.getElementById('tab-opt-b');
+            const paneA = document.getElementById('pane-opt-a');
+            const paneB = document.getElementById('pane-opt-b');
+
+            if (option === 'A') {
+                tabA.classList.add('border-terminal-neon', 'text-terminal-neon', 'bg-slate-950/50');
+                tabA.classList.remove('border-transparent', 'text-slate-400');
+                tabB.classList.add('border-transparent', 'text-slate-400');
+                tabB.classList.remove('border-terminal-neon', 'text-terminal-neon', 'bg-slate-950/50');
+                
+                paneA.classList.remove('hidden');
+                paneB.classList.add('hidden');
+            } else {
+                tabB.classList.add('border-terminal-neon', 'text-terminal-neon', 'bg-slate-950/50');
+                tabB.classList.remove('border-transparent', 'text-slate-400');
+                tabA.classList.add('border-transparent', 'text-slate-400');
+                tabA.classList.remove('border-terminal-neon', 'text-terminal-neon', 'bg-slate-950/50');
+
+                paneB.classList.remove('hidden');
+                paneA.classList.add('hidden');
+            }
+        }
+
+        // Dynamic Username/AppName configuration logic
+        const usernameInput = document.getElementById('username-injector');
+        const appNameInput = document.getElementById('app-name-injector');
+        
+        usernameInput.addEventListener('input', updateConfigPreviews);
+        appNameInput.addEventListener('input', updateConfigPreviews);
+
+        function updateConfigPreviews() {
+            const username = usernameInput.value.trim() || 'YOUR_GITHUB_USERNAME';
+            const appName = appNameInput.value.trim() || 'n8n-automation-server';
+
+            document.getElementById('yaml-username').innerText = username;
+            document.getElementById('yaml-app-name').innerText = appName;
+            document.getElementById('yaml-app-name-url').innerText = appName;
+        }
+
+        // Toast alert system
+        function triggerToast(message) {
+            const toast = document.getElementById('toast');
+            const toastMsg = document.getElementById('toast-message');
+            toastMsg.innerText = message;
+            
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+            
+            setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 2500);
+        }
+
+        // Copy Clipboard helpers (cross-platform secure implementation)
+        function copyToClipboard(containerId) {
+            const text = document.getElementById(containerId).innerText;
+            copyText(text);
+        }
+
+        function copyText(valueText) {
+            const tempInput = document.createElement('textarea');
+            tempInput.value = valueText;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            triggerToast("Copied value to clipboard!");
+        }
+
+        // Postgres Connection URI string parser
+        function parseNeonURI() {
+            const uriInput = document.getElementById('neon-uri').value.trim();
+            const outputPane = document.getElementById('parse-output');
+            
+            try {
+                // Quick parse regex
+                const regex = /postgres:\/\/([^:]+):([^@]+)@([^:/]+)(?::(\d+))?\/([^?]+)/;
+                const match = uriInput.match(regex);
+                
+                if (match) {
+                    const user = match[1];
+                    const password = match[2];
+                    const host = match[3];
+                    const db = match[5];
+                    
+                    document.getElementById('out-host').innerText = host;
+                    document.getElementById('out-user').innerText = user;
+                    document.getElementById('out-pass').innerText = password;
+                    document.getElementById('out-db').innerText = db;
+                    
+                    outputPane.classList.remove('hidden');
+                } else {
+                    outputPane.classList.add('hidden');
+                }
+            } catch (err) {
+                outputPane.classList.add('hidden');
+            }
+        }
+    </script>
+</body>
+</html>
